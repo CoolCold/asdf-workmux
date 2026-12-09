@@ -2,4 +2,4 @@
 
 set -euo pipefail
 
-shfmt -w bin/* lib/*
+shfmt --language-dialect bash --write bin/* lib/* scripts/*

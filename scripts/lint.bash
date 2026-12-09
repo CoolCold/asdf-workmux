@@ -2,4 +2,5 @@
 
 set -euo pipefail
 
-shellcheck bin/* lib/*
+shellcheck --shell=bash --external-sources --source-path=lib bin/* lib/* scripts/*
+shfmt --language-dialect bash --diff bin/* lib/* scripts/*

@@ -2,8 +2,6 @@
 
 set -euo pipefail
 
-ASDF_INSTALL_TYPE=${ASDF_INSTALL_TYPE:-version}
-TMPDIR=${TMPDIR:-/tmp}
 [ -n "${ASDF_INSTALL_VERSION:-}" ] || (>&2 echo 'Missing ASDF_INSTALL_VERSION' && exit 1)
 [ -n "${ASDF_DOWNLOAD_PATH:-}" ] || (>&2 echo 'Missing ASDF_DOWNLOAD_PATH' && exit 1)
 
@@ -13,15 +11,25 @@ source "$(dirname "$0")/../lib/utils.bash"
 download_workmux() {
 	local version="$1"
 	local download_path="$2"
-	local download_url
+	local download_url archive tmp_dir
 	download_url="$(get_download_url "$version")"
+	archive="$(basename "$download_url")"
 
-	mkdir -p "$download_path"
+	# Work in a temp dir so a failed download leaves nothing in download_path
+	tmp_dir="$(mktemp -d)"
+	# shellcheck disable=SC2064 # expand tmp_dir now
+	trap "rm -rf '$tmp_dir'" EXIT
 
 	echo "Downloading workmux from ${download_url}"
-	curl -sSL "$download_url" -o "${download_path}/workmux.tar.gz"
-	tar xzf "${download_path}/workmux.tar.gz" -C "$download_path"
-	rm -f "${download_path}/workmux.tar.gz"
+	curl "${curl_opts[@]}" "$download_url" -o "${tmp_dir}/${archive}"
+	curl "${curl_opts[@]}" "${download_url%.tar.gz}.sha256" -o "${tmp_dir}/${archive}.sha256"
+
+	echo "Verifying checksum"
+	verify_sha256 "${tmp_dir}/${archive}" "${tmp_dir}/${archive}.sha256"
+
+	tar xzf "${tmp_dir}/${archive}" -C "$tmp_dir" workmux
+	mkdir -p "$download_path"
+	mv "${tmp_dir}/workmux" "${download_path}/workmux"
 }
 
 download_workmux "$ASDF_INSTALL_VERSION" "$ASDF_DOWNLOAD_PATH"

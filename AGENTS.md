@@ -5,14 +5,25 @@ This file contains information for AI agents working on the asdf-workmux plugin.
 ## Repository Structure
 
 ```
-asdf-plugin-workmux/
-├── bin/                    # Plugin executables (list-all, install, etc.)
-├── lib/                    # Shared utilities
-├── tests/                  # Testing scripts and documentation
+asdf-workmux/
+├── bin/                    # Plugin callbacks (list-all, download, install, latest-stable, help.*)
+├── lib/
+│   └── utils.bash         # Shared helpers: list_github_tags, sort_versions, get_download_url,
+│                          #   curl_opts, MIN_BINARY_VERSION=0.1.64 (first release with prebuilt binaries)
+├── scripts/
+│   ├── lint.bash          # shellcheck + shfmt --diff
+│   └── format.bash        # shfmt --write
+├── tests/                  # Local LXD testing scripts and documentation
 │   ├── test-plugin.sh     # Main test script using LXD
 │   └── README.md          # Testing documentation
+├── .github/workflows/      # build.yml (plugin test), lint.yml (lint + actionlint)
+├── .tool-versions          # shellcheck and shfmt versions for lint CI
+├── LICENSE                 # MIT
 └── AGENTS.md              # This file
 ```
+
+`bin/list-all` uses `git ls-remote` tags (no GitHub API, so no rate limits) and
+drops versions below `MIN_BINARY_VERSION`.
 
 ## Testing with LXD
 
@@ -32,7 +43,7 @@ bash test-plugin.sh
 1. **Directory vs Contents:** `lxc file push -p --recursive "$REPO_ROOT" "$CONTAINER/tmp/plugin"` creates `/tmp/plugin/asdf-plugin-workmux/` (nested structure). To push contents directly, use `.` or `/.` suffix.
 2. **Container Readiness:** After `lxc start`, wait for container to be ready (5+ seconds, verify with `lxc exec` test command).
 3. **Trailing Slashes:** Destination trailing slash matters when pushing directory contents.
-4. **Essential Directories:** Only `bin/` (plugin callbacks) and `tests/` (testing scripts) need to be pushed. Exclude `.git`, `.opencode`, `.tmp` directories.
+4. **Essential Directories:** `bin/` (plugin callbacks), `lib/` (sourced by the `bin/` scripts) and `tests/` (testing scripts) need to be pushed. Exclude `.git`, `.opencode`, `.tmp` directories.
 
 **Recommended Approach (single, proven method):**
 
@@ -41,7 +52,7 @@ bash test-plugin.sh
 lxc exec "$CONTAINER" -- mkdir -p /tmp/plugin
 
 # Push only essential directories individually
-for dir in bin tests; do
+for dir in bin lib tests; do
     lxc file push --recursive "$REPO_ROOT/$dir" "$CONTAINER/tmp/plugin/"
 done
 ```
@@ -150,27 +161,30 @@ asdf set -u workmux <version>
 
 ## Testing Scope
 
-### What We Test
+### Local: LXD
 
-We test only on **Linux (Ubuntu 24.04)** using LXD containers. This is sufficient because:
+LXD containers (Ubuntu 24.04, restored from a snapshot in seconds) are for fast
+local testing on Linux. Run them before committing.
 
-1. **Plugin is a simple wrapper** - It just downloads pre-built binaries from GitHub releases
-2. **Workmux is already tested** - We're not testing workmux itself, only that our plugin can download it
-3. **LXD with snapshots is fast** - Restoring a snapshot takes seconds vs minutes for CI runners
-4. **Platform-independent logic** - The plugin uses standard POSIX tools (curl, tar, grep)
+### CI: GitHub Actions
 
-### What We Skip
+- `build.yml`: runs `asdf-vm/actions/plugin-test@v4` (`workmux --version`) on
+  `ubuntu-latest` and `macos-latest`. Triggers: push to master, pull_request,
+  workflow_dispatch.
+- `lint.yml`: runs `scripts/lint.bash` and actionlint, same triggers.
 
-**macOS Testing** - Skipped because:
-- Plugin logic is identical across platforms (only download URL changes)
-- Testing locally on macOS is sufficient if needed
-- We trust the platform detection logic (`uname -m`, `uname -s`)
+The official asdf-vm/asdf-plugins registry requires CI to be green. To test a
+branch in CI, open a PR into master or run the workflow manually
+(workflow_dispatch).
 
-**GitHub Actions CI** - Skipped because:
-- LXD with snapshots is faster for local development
-- Plugin is trivial (2 scripts, ~80 lines total)
-- No complex logic to break on different OS versions
-- We don't develop workmux itself, just a download wrapper
+## Lint
+
+```bash
+scripts/lint.bash     # shellcheck + shfmt --diff
+scripts/format.bash   # shfmt --write
+```
+
+`shellcheck` and `shfmt` are installed via `.tool-versions` (`asdf install`).
 
 ## Important Notes
 
@@ -196,6 +210,15 @@ make help           # Show help message
 - Base container `asdf-workmux-base` is deleted separately
 - `-` prefix on commands prevents failures if containers don't exist
 - `|| true` ensures cleanup continues even if commands fail
+
+## Publishing to the official registry
+
+1. CI green on master.
+2. Fork `asdf-vm/asdf-plugins`.
+3. Add file `plugins/workmux` containing `repository = https://github.com/CoolCold/asdf-workmux.git`.
+4. Add the README table row `| workmux | [CoolCold/asdf-workmux](https://github.com/CoolCold/asdf-workmux) |` between woodpecker-cli and Wren CLI.
+5. In that repo run `scripts/format.bash` and `scripts/test_plugin.bash --file plugins/workmux`.
+6. Open a PR with a Conventional Commits title, e.g. `feat(plugin): add workmux`.
 
 ## References
 
